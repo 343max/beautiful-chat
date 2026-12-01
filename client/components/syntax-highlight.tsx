@@ -26,6 +26,11 @@ interface SyntaxHighlightProps {
   onRevealFile?: () => void;
   /** A block longer than this many lines folds to a preview. Omitted or zero: never. */
   foldAfterLines?: number;
+  /**
+   * What the copy control puts on the clipboard, when it differs from what the
+   * block draws. A command block shows its prompt sigil but must not paste it.
+   */
+  copyValue?: string;
 }
 
 /** How much of a folded block stays in view. */
@@ -483,9 +488,10 @@ export function SyntaxHighlightBlock({
   compact = false,
   onRevealFile,
   foldAfterLines = 0,
+  copyValue,
 }: SyntaxHighlightProps) {
   // The host owns the clipboard on every platform; navigator only exists on web.
-  const { copied, handleCopy, fallbackText, setFallbackText } = useCopyText(code);
+  const { copied, handleCopy, fallbackText, setFallbackText } = useCopyText(copyValue ?? code);
   const [unfolded, setUnfolded] = useState(false);
 
   const lines = useMemo(() => code.trimEnd().split("\n"), [code]);

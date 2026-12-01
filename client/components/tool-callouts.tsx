@@ -5,7 +5,7 @@ import { Glyph } from "./glyph";
 import { frosted } from "./frosted";
 import { surfaceProps } from "./view-props";
 import { glowing } from "./glow";
-import { Rotate } from "./motion";
+import { Rotate, Pop } from "./motion";
 import { Breathe } from "./breathe";
 import { PulseDot } from "./pulse-dot";
 import { radius } from "./theme-tokens";
@@ -21,6 +21,7 @@ import { isImagePath } from "../image-file";
 import type { ImageFile } from "../image-file";
 import { selectableSurface, unselectable } from "./selection";
 import { selectionCodeText, selectionSurface } from "./selection-actions";
+import { CopyFallbackDialog, copyTouchTarget, useCopyText } from "./copy-feedback";
 import type { ToolCalloutData } from "../../shared/contracts";
 
 /** A string is drawn as it is; anything else as pretty JSON. */
@@ -177,6 +178,16 @@ export function ToolCallout({
   // inherits the shell sentence.
   const isShellCall = data.tool === "bash" || data.tool === "shell";
 
+  // The kinds whose card body draws a command block, so only they have a
+  // command to offer in the header.
+  const isCommandCard = data.tool === "bash" || data.tool === "shell" || data.tool === "git";
+
+  // A command's own box only opens with the card, so the header carries its
+  // copy control: the folded title is one ellipsised line, and the full text
+  // has to be reachable without expanding anything.
+  const commandText = isCommandCard ? (data.shell?.command || data.command) : undefined;
+  const commandCopy = useCopyText(commandText ?? "");
+
   const statusColor = isSuccess ? tokens.success : isRunning ? tokens.accent : tokens.danger;
 
   const statusBg = isSuccess ? tokens.successBg : isRunning ? tokens.accentBg : tokens.dangerBg;
@@ -212,6 +223,9 @@ export function ToolCallout({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          // A title that fills the row would otherwise end flush against the
+          // duration badge.
+          gap: 8,
           paddingHorizontal: 10,
           paddingVertical: 6,
           backgroundColor: tokens.surface1,
@@ -243,6 +257,24 @@ export function ToolCallout({
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
+        },
+        commandCopyButton: {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingHorizontal: 6,
+          paddingVertical: 2,
+          borderRadius: radius.block,
+          backgroundColor: tokens.surface2,
+          flexShrink: 0,
+          ...copyTouchTarget,
+        },
+        commandCopyText: {
+          fontFamily: tokens.fontUi,
+          fontSize: tokens.fs(11),
+          fontWeight: "500",
+          color: commandCopy.copied ? tokens.success : tokens.foregroundMuted,
+          ...unselectable,
         },
         durationBadge: {
           fontSize: tokens.fs(11),
@@ -592,6 +624,26 @@ export function ToolCallout({
             </Text>
           )}
 
+          {commandText ? (
+            <Pressable
+              onPress={commandCopy.handleCopy}
+              accessibilityRole="button"
+              accessibilityLabel={commandCopy.copied ? "Command copied" : "Copy command"}
+              style={styles.commandCopyButton}
+            >
+              <Pop trigger={commandCopy.copied}>
+                <Glyph
+                  name={commandCopy.copied ? "Check" : "Copy"}
+                  size={12}
+                  color={commandCopy.copied ? tokens.success : tokens.foregroundMuted}
+                />
+              </Pop>
+              <Text style={styles.commandCopyText}>
+                {commandCopy.copied ? "Copied" : "Copy"}
+              </Text>
+            </Pressable>
+          ) : null}
+
           {isRunning && (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <PulseDot color={tokens.accent} size={5} />
@@ -616,13 +668,20 @@ export function ToolCallout({
         </View>
       </Pressable>
 
+      <CopyFallbackDialog
+        text={commandCopy.fallbackText}
+        onClose={() => commandCopy.setFallbackText(null)}
+        tokens={tokens}
+      />
+
       {expanded && (
         <View style={styles.body}>
-          {(data.tool === "bash" || data.tool === "shell" || data.tool === "git") && (
+          {isCommandCard && (
             <View style={styles.terminalWindow}>
-              {(data.shell?.command || data.command) && (
+              {commandText && (
                 <SyntaxHighlightBlock
-                  code={`$ ${data.shell?.command || data.command}`}
+                  code={`$ ${commandText}`}
+                  copyValue={commandText}
                   language="bash"
                   tokens={tokens}
                   compact

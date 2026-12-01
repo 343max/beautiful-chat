@@ -8,7 +8,7 @@ const ts = require("typescript");
 
 // Run the actual components/handlers, with native primitives and hooks supplied
 // by a tiny host. No navigator exists: a native copy must go through the SDK.
-function harness(file, name, copyText, platform = "ios", scale = 1) {
+function harness(file, name, copyText, platform = "ios", scale = 1, extra = {}) {
   const state = [], timers = new Map(), cleanups = [], calls = [], toasts = [];
   let cursor = 0, timerId = 0;
   const react = {
@@ -46,7 +46,14 @@ function harness(file, name, copyText, platform = "ios", scale = 1) {
       if (id === "./theme-tokens" || id === "../theme-tokens") return { radius: {}, withAlpha: value => value };
       if (id === "./parse") return load(resolve(dirname(filename), "parse.ts"));
       if (id === "../highlight") return { useHighlightedLines: () => null };
-      if (id.startsWith(".")) return new Proxy({}, { get: (_, key) => key === "surfaceProps" ? () => ({}) : key === "detectFileType" ? () => ({}) : key });
+      if (id.startsWith(".")) return new Proxy({}, { get: (_, key) => {
+        if (typeof key !== "string") return undefined;
+        // A capitalised export is a component, drawn as a bare node so the
+        // tree below can still be walked. Anything else is a helper whose
+        // answer no test reads.
+        if (key === "surfaceProps" || key === "detectFileType") return () => ({});
+        return /^[A-Z]/.test(key) ? key : () => ({});
+      } });
       return createRequire(filename)(id);
     };
     runInThisContext(`(function(require,module,exports,setTimeout,clearTimeout,navigator){${source}\n})`, { filename })(
@@ -59,7 +66,7 @@ function harness(file, name, copyText, platform = "ios", scale = 1) {
   // Mirrors buildThemeTokens: one code size (12, scaled) at 1.5 leading.
   const tokens = new Proxy({ fs, textScale: scale, leading: 1, codeFontSize: fs(12), codeLineHeight: Math.round(fs(12) * 1.5) }, { get: (o, k) => o[k] ?? (k === "syntax" ? {} : "#aaaaaa") });
   const text = "Full text\n日本語 / 中文\n```ts\nconst a = 1;\n```\n  ";
-  const props = { text, code: text, language: "typescript", tokens, at: new Date() };
+  const props = { text, code: text, language: "typescript", tokens, at: new Date(), ...extra };
   function render() { cursor = 0; return Component(props); }
   function nodes(tree, predicate) {
     if (!tree || typeof tree !== "object") return [];
@@ -165,3 +172,59 @@ for (const variant of ["document", "compact", "terminal"]) {
     }
   });
 }
+
+// A folded command card shows one ellipsised line, so the whole command has to
+// be reachable from the header as well as from the block the card opens.
+const LONG_COMMAND =
+  "rg --line-number --no-heading --color=never --glob '!node_modules' 'copyTouchTarget' client test | head -40";
+
+function commandCard(overrides = {}) {
+  return {
+    id: "bash",
+    tool: "bash",
+    title: `$ ${LONG_COMMAND}`,
+    status: "completed",
+    durationMs: 1200,
+    exitCode: 0,
+    command: LONG_COMMAND,
+    shell: { command: LONG_COMMAND, stdout: "client/components/tool-callouts.tsx:640" },
+    ...overrides,
+  };
+}
+
+function callout(data) {
+  return harness("client/components/tool-callouts.tsx", "ToolCallout", async () => {}, "ios", 1, { data });
+}
+
+function copyControls(h) {
+  return h.nodes(h.render(), n => n.type === "Pressable" && /^Copy command$/.test(n.props.accessibilityLabel ?? ""));
+}
+
+test("ToolCallout: the header copies the whole command, not the folded title", async () => {
+  const h = callout(commandCard());
+  const button = copyControls(h)[0];
+  assert.ok(button, "header copy control exists");
+  const style = Object.assign({}, ...[button.props.style].flat());
+  assert.ok(style.minWidth >= 44 && style.minHeight >= 44, "native touch target is at least 44 points");
+  // The header draws its title on one ellipsised line; the clipboard must carry
+  // the command itself, without the prompt sigil the card shows.
+  await button.props.onPress();
+  assert.deepEqual(h.calls, [LONG_COMMAND]);
+});
+
+test("ToolCallout: the opened card draws the whole command and copies it bare", () => {
+  const h = callout(commandCard());
+  const block = h.nodes(h.render(), n => n.type === "SyntaxHighlightBlock")[0];
+  assert.ok(block, "the opened command card draws its command block");
+  assert.equal(block.props.code, `$ ${LONG_COMMAND}`, "the block shows the command in full");
+  assert.equal(block.props.copyValue, LONG_COMMAND, "the block's own copy drops the prompt sigil");
+});
+
+test("ToolCallout: only a command card offers the header copy", () => {
+  for (const tool of ["read", "write", "edit", "github"]) {
+    const h = callout(
+      commandCard({ id: tool, tool, title: `Do ${tool}`, filePath: "client/a.ts", language: "typescript" }),
+    );
+    assert.equal(copyControls(h).length, 0, `${tool} card carries no command copy`);
+  }
+});

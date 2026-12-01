@@ -26,7 +26,9 @@ accent, fonts, frosted glass, and prompt bubble options.
 ### Shell and Git
 
 Terminal frame, Bash syntax, exit code, duration, and the Git brand mark. A command that prints
-nothing says so rather than showing an empty panel.
+nothing says so rather than showing an empty panel. The header carries a copy button, so the whole
+command is on the clipboard without opening the card, and the opened card wraps the command in
+full. Both copy the command alone, without the `$` prompt sigil.
 
 ![Shell and Git tool calls](docs/images/tool-bash.png)
 
